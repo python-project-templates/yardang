@@ -40,7 +40,7 @@ dependencies = [
     "sphinx-design",
     "sphinx-fuma>=0.1.2",
     "sphinx-markdown-builder>=0.6.9",
-    "sphinxcontrib-mermaid>=2.0.0rc0,<2.2",
+    "sphinxcontrib-mermaid>=2.0.0rc0,<3.1",
     "sphinx-reredirects",
     "sphinx-searchlite>=0.2.0",
     "toml",
