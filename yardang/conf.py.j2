@@ -14,6 +14,7 @@
 #                                                                   |___/
 # This file is not a real python file, it is a jinja template
 
+import importlib.metadata
 import os
 import os.path
 from pathlib import Path
@@ -212,10 +213,14 @@ nb_execution_mode = "{{nb_execution_mode}}"
 nb_execution_excludepatterns = {{nb_execution_excludepatterns}}
 
 #sphinxcontrib.mermaid
-mermaid_d3_zoom = True
 mermaid_fullscreen = True
-mermaid_include_elk = True
-mermaid_include_zenuml = True
+if Version(importlib.metadata.version("sphinxcontrib-mermaid")).major >= 3:
+    # 3.0 renamed the zoom option and bundles ELK and ZenUML
+    mermaid_zoom = True
+else:
+    mermaid_d3_zoom = True
+    mermaid_include_elk = True
+    mermaid_include_zenuml = True
 
 # redirects
 redirects = {{redirects}}
