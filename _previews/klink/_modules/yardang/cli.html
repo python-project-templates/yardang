@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>yardang.cli &#8212; yardang v0.11.0</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
+    <link rel="stylesheet" type="text/css" href="../../_static/css/klink.css?v=14220e7b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/mystnb.11b39860a7a0cbfd473a3ad8a317855267ff0bd372690045ca344a6b62be495e.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/autodoc_pydantic.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_js.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../../_static/searchlite.css?v=4235115c" />
+    <link rel="stylesheet" type="text/css" href="../../_static/styles/custom.css?v=3186dc8e" />
+    <script src="../../_static/documentation_options.js?v=f3b36f1a"></script>
+    <script src="../../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
+    <script data-searchlite-index="searchlite-index.json" defer="defer" src="../../_static/searchlite.js?v=a5320898"></script>
+    <script data-searchlite-adopt="true" defer="defer" src="../../_static/searchlite-ui.js?v=4e4bdd69"></script>
+    <script src="../../_static/js/custom.js?v=956e5d78"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+         
+        
+        <link href='https://fonts.googleapis.com/css?family=Open+Sans:300,400,700' rel='stylesheet' type='text/css'>
+        <link href='https://fonts.googleapis.com/css?family=Droid+Sans+Mono:400,500,700' rel='stylesheet' type='text/css'>
+    
+  </head><body>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <h1>Source code for yardang.cli</h1><div class="highlight"><pre>
+<span></span><span class="kn">from</span><span class="w"> </span><span class="nn">importlib.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">find_spec</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">subprocess</span><span class="w"> </span><span class="kn">import</span> <span class="n">Popen</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sys</span><span class="w"> </span><span class="kn">import</span> <span class="n">executable</span><span class="p">,</span> <span class="n">stderr</span><span class="p">,</span> <span class="n">stdout</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">time</span><span class="w"> </span><span class="kn">import</span> <span class="n">sleep</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">typer</span><span class="w"> </span><span class="kn">import</span> <span class="n">Exit</span><span class="p">,</span> <span class="n">Typer</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.build</span><span class="w"> </span><span class="kn">import</span> <span class="n">BUNDLED_THEMES</span><span class="p">,</span> <span class="n">generate_docs_configuration</span><span class="p">,</span> <span class="n">generate_wiki_configuration</span><span class="p">,</span> <span class="n">theme_module</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_config</span><span class="p">,</span> <span class="n">get_config_flex</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.wiki</span><span class="w"> </span><span class="kn">import</span> <span class="n">process_wiki_output</span>
+
+
+<div class="viewcode-block" id="build">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.cli.build">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">quiet</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">debug</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">pdb</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">warning_is_error</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">project</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">module</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">copyright</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">docs_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">source_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cname</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">pages</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Path</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">use_autoapi</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_css</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_js</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">output</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"docs/html"</span><span class="p">,</span>
+    <span class="n">config_base</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"tool.yardang"</span><span class="p">,</span>
+    <span class="n">previous_versions</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">):</span>
+    <span class="n">source_dir</span> <span class="o">=</span> <span class="n">source_dir</span> <span class="ow">or</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"source-dir"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span> <span class="ow">or</span> <span class="s2">"tool.yardang"</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">generate_docs_configuration</span><span class="p">(</span>
+        <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
+        <span class="n">title</span><span class="o">=</span><span class="n">title</span><span class="p">,</span>
+        <span class="n">module</span><span class="o">=</span><span class="n">module</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
+        <span class="n">author</span><span class="o">=</span><span class="n">author</span><span class="p">,</span>
+        <span class="n">copyright</span><span class="o">=</span><span class="n">copyright</span><span class="p">,</span>
+        <span class="n">version</span><span class="o">=</span><span class="n">version</span><span class="p">,</span>
+        <span class="n">theme</span><span class="o">=</span><span class="n">theme</span><span class="p">,</span>
+        <span class="n">docs_root</span><span class="o">=</span><span class="n">docs_root</span><span class="p">,</span>
+        <span class="n">root</span><span class="o">=</span><span class="n">root</span><span class="p">,</span>
+        <span class="n">source_dir</span><span class="o">=</span><span class="n">source_dir</span><span class="p">,</span>
+        <span class="n">cname</span><span class="o">=</span><span class="n">cname</span><span class="p">,</span>
+        <span class="n">pages</span><span class="o">=</span><span class="n">pages</span><span class="p">,</span>
+        <span class="n">use_autoapi</span><span class="o">=</span><span class="n">use_autoapi</span><span class="p">,</span>
+        <span class="n">custom_css</span><span class="o">=</span><span class="n">custom_css</span><span class="p">,</span>
+        <span class="n">custom_js</span><span class="o">=</span><span class="n">custom_js</span><span class="p">,</span>
+        <span class="n">html_output_dir</span><span class="o">=</span><span class="n">output</span><span class="p">,</span>
+        <span class="n">config_base</span><span class="o">=</span><span class="n">config_base</span><span class="p">,</span>
+        <span class="n">previous_versions</span><span class="o">=</span><span class="n">previous_versions</span><span class="p">,</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
+        <span class="n">build_cmd</span> <span class="o">=</span> <span class="p">[</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"-m"</span><span class="p">,</span> <span class="s2">"sphinx"</span><span class="p">,</span> <span class="n">source_dir</span> <span class="ow">or</span> <span class="s2">"."</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="s2">"-c"</span><span class="p">,</span> <span class="n">file</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">warning_is_error</span><span class="p">:</span>
+            <span class="n">build_cmd</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">"-W"</span><span class="p">,</span> <span class="s2">"--keep-going"</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">debug</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">build_cmd</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">quiet</span><span class="p">:</span>
+            <span class="n">process</span> <span class="o">=</span> <span class="n">Popen</span><span class="p">(</span><span class="n">build_cmd</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">process</span> <span class="o">=</span> <span class="n">Popen</span><span class="p">(</span><span class="n">build_cmd</span><span class="p">,</span> <span class="n">stderr</span><span class="o">=</span><span class="n">stderr</span><span class="p">,</span> <span class="n">stdout</span><span class="o">=</span><span class="n">stdout</span><span class="p">)</span>
+        <span class="k">while</span> <span class="n">process</span><span class="o">.</span><span class="n">poll</span><span class="p">()</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">sleep</span><span class="p">(</span><span class="mf">0.1</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">process</span><span class="o">.</span><span class="n">returncode</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">pdb</span><span class="p">:</span>
+                <span class="kn">import</span><span class="w"> </span><span class="nn">pdb</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">debugger</span>  <span class="c1"># noqa: T100</span>
+
+                <span class="n">debugger</span><span class="o">.</span><span class="n">set_trace</span><span class="p">()</span>  <span class="c1"># noqa: T100</span>
+            <span class="k">raise</span> <span class="n">Exit</span><span class="p">(</span><span class="n">process</span><span class="o">.</span><span class="n">returncode</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="debug">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.cli.debug">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">debug</span><span class="p">():</span>
+    <span class="n">build</span><span class="p">(</span><span class="n">quiet</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">debug</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="wiki">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.cli.wiki">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">wiki</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">quiet</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">debug</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">pdb</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">project</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">module</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">copyright</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">docs_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cname</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">pages</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Path</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">use_autoapi</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_css</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_js</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">config_base</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"tool.yardang"</span><span class="p">,</span>
+    <span class="n">previous_versions</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">output_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">skip_postprocess</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Generate GitHub Wiki compatible markdown documentation.</span>
+
+<span class="sd">    Builds markdown output using sphinx-markdown-builder and post-processes</span>
+<span class="sd">    it to be compatible with GitHub Wiki format, including:</span>
+<span class="sd">    - Flattening directory structure</span>
+<span class="sd">    - Renaming index.md to Home.md</span>
+<span class="sd">    - Generating _Sidebar.md navigation</span>
+<span class="sd">    - Generating _Footer.md</span>
+<span class="sd">    - Fixing internal links</span>
+<span class="sd">    """</span>
+    <span class="c1"># Get project name for wiki sidebar</span>
+    <span class="n">project_name</span> <span class="o">=</span> <span class="n">project</span> <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">Path</span><span class="o">.</span><span class="n">cwd</span><span class="p">()</span><span class="o">.</span><span class="n">name</span>
+
+    <span class="c1"># Get pages from config if not provided</span>
+    <span class="n">pages_list</span> <span class="o">=</span> <span class="n">pages</span> <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"pages"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">pages_list</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+        <span class="n">pages_list</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">pages_list</span><span class="p">]</span>
+
+    <span class="k">with</span> <span class="n">generate_wiki_configuration</span><span class="p">(</span>
+        <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
+        <span class="n">title</span><span class="o">=</span><span class="n">title</span><span class="p">,</span>
+        <span class="n">module</span><span class="o">=</span><span class="n">module</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
+        <span class="n">author</span><span class="o">=</span><span class="n">author</span><span class="p">,</span>
+        <span class="n">copyright</span><span class="o">=</span><span class="n">copyright</span><span class="p">,</span>
+        <span class="n">version</span><span class="o">=</span><span class="n">version</span><span class="p">,</span>
+        <span class="n">theme</span><span class="o">=</span><span class="n">theme</span><span class="p">,</span>
+        <span class="n">docs_root</span><span class="o">=</span><span class="n">docs_root</span><span class="p">,</span>
+        <span class="n">root</span><span class="o">=</span><span class="n">root</span><span class="p">,</span>
+        <span class="n">cname</span><span class="o">=</span><span class="n">cname</span><span class="p">,</span>
+        <span class="n">pages</span><span class="o">=</span><span class="n">pages</span><span class="p">,</span>
+        <span class="n">use_autoapi</span><span class="o">=</span><span class="n">use_autoapi</span><span class="p">,</span>
+        <span class="n">custom_css</span><span class="o">=</span><span class="n">custom_css</span><span class="p">,</span>
+        <span class="n">custom_js</span><span class="o">=</span><span class="n">custom_js</span><span class="p">,</span>
+        <span class="n">config_base</span><span class="o">=</span><span class="n">config_base</span><span class="p">,</span>
+        <span class="n">previous_versions</span><span class="o">=</span><span class="n">previous_versions</span><span class="p">,</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="p">(</span><span class="n">config_dir</span><span class="p">,</span> <span class="n">wiki_args</span><span class="p">):</span>
+        <span class="c1"># Determine output directory</span>
+        <span class="n">wiki_output_dir</span> <span class="o">=</span> <span class="n">output_dir</span> <span class="ow">or</span> <span class="n">wiki_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"wiki_output_dir"</span><span class="p">,</span> <span class="s2">"docs/wiki"</span><span class="p">)</span>
+
+        <span class="c1"># Build markdown using sphinx-markdown-builder</span>
+        <span class="n">build_cmd</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">executable</span><span class="p">,</span>
+            <span class="s2">"-m"</span><span class="p">,</span>
+            <span class="s2">"sphinx"</span><span class="p">,</span>
+            <span class="s2">"-b"</span><span class="p">,</span>
+            <span class="s2">"markdown"</span><span class="p">,</span>
+            <span class="s2">"."</span><span class="p">,</span>
+            <span class="n">wiki_output_dir</span><span class="p">,</span>
+            <span class="s2">"-c"</span><span class="p">,</span>
+            <span class="n">config_dir</span><span class="p">,</span>
+        <span class="p">]</span>
+
+        <span class="k">if</span> <span class="n">debug</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">build_cmd</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">quiet</span><span class="p">:</span>
+            <span class="n">process</span> <span class="o">=</span> <span class="n">Popen</span><span class="p">(</span><span class="n">build_cmd</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">process</span> <span class="o">=</span> <span class="n">Popen</span><span class="p">(</span><span class="n">build_cmd</span><span class="p">,</span> <span class="n">stderr</span><span class="o">=</span><span class="n">stderr</span><span class="p">,</span> <span class="n">stdout</span><span class="o">=</span><span class="n">stdout</span><span class="p">)</span>
+        <span class="k">while</span> <span class="n">process</span><span class="o">.</span><span class="n">poll</span><span class="p">()</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">sleep</span><span class="p">(</span><span class="mf">0.1</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">process</span><span class="o">.</span><span class="n">returncode</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">pdb</span><span class="p">:</span>
+                <span class="kn">import</span><span class="w"> </span><span class="nn">pdb</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">debugger</span>  <span class="c1"># noqa: T100</span>
+
+                <span class="n">debugger</span><span class="o">.</span><span class="n">set_trace</span><span class="p">()</span>  <span class="c1"># noqa: T100</span>
+            <span class="k">raise</span> <span class="n">Exit</span><span class="p">(</span><span class="n">process</span><span class="o">.</span><span class="n">returncode</span><span class="p">)</span>
+
+        <span class="c1"># Post-process for GitHub Wiki compatibility</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">skip_postprocess</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">Post-processing markdown for GitHub Wiki..."</span><span class="p">)</span>
+
+            <span class="n">process_wiki_output</span><span class="p">(</span>
+                <span class="n">output_dir</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="n">wiki_output_dir</span><span class="p">),</span>
+                <span class="n">pages</span><span class="o">=</span><span class="n">pages_list</span><span class="p">,</span>
+                <span class="n">project_name</span><span class="o">=</span><span class="n">project_name</span><span class="p">,</span>
+                <span class="n">docs_url</span><span class="o">=</span><span class="n">wiki_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"wiki_footer_docs_url"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+                <span class="n">repo_url</span><span class="o">=</span><span class="n">wiki_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"wiki_footer_repo_url"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+                <span class="n">generate_sidebar_file</span><span class="o">=</span><span class="n">wiki_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"wiki_generate_sidebar"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
+                <span class="n">generate_footer_file</span><span class="o">=</span><span class="n">wiki_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"wiki_generate_footer"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
+                <span class="n">fix_links</span><span class="o">=</span><span class="n">wiki_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"wiki_fix_links"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
+            <span class="p">)</span>
+
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"GitHub Wiki output generated in: </span><span class="si">{</span><span class="n">wiki_output_dir</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                <span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">To use with GitHub Wiki:"</span><span class="p">)</span>
+                <span class="nb">print</span><span class="p">(</span><span class="s2">"  1. Clone your wiki: git clone https://github.com/YOUR/REPO.wiki.git"</span><span class="p">)</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  2. Copy contents of </span><span class="si">{</span><span class="n">wiki_output_dir</span><span class="si">}</span><span class="s2">/ to the wiki repo"</span><span class="p">)</span>
+                <span class="nb">print</span><span class="p">(</span><span class="s2">"  3. Commit and push to publish"</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="preview">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.cli.preview">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">preview</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">themes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">output</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"docs/html/_previews"</span><span class="p">,</span>
+    <span class="n">quiet</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">debug</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">pdb</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Build the documentation once per theme for side-by-side comparison.</span>
+
+<span class="sd">    For each theme in ``themes`` (defaulting to the themes yardang bundles</span>
+<span class="sd">    defaults for), the docs are rendered into ``&lt;output&gt;/&lt;theme&gt;``. Themes whose</span>
+<span class="sd">    Sphinx package is not installed are skipped with a warning.</span>
+<span class="sd">    """</span>
+    <span class="n">themes</span> <span class="o">=</span> <span class="n">themes</span> <span class="ow">or</span> <span class="nb">list</span><span class="p">(</span><span class="n">BUNDLED_THEMES</span><span class="p">)</span>
+    <span class="n">built</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">failed</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">theme</span> <span class="ow">in</span> <span class="n">themes</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">find_spec</span><span class="p">(</span><span class="n">theme_module</span><span class="p">(</span><span class="n">theme</span><span class="p">))</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Skipping theme '</span><span class="si">{</span><span class="n">theme</span><span class="si">}</span><span class="s2">': install it to include it in previews"</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">stderr</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="n">theme_output</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">output</span><span class="p">)</span> <span class="o">/</span> <span class="n">theme</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Building preview for theme '</span><span class="si">{</span><span class="n">theme</span><span class="si">}</span><span class="s2">' -&gt; </span><span class="si">{</span><span class="n">theme_output</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">build</span><span class="p">(</span><span class="n">theme</span><span class="o">=</span><span class="n">theme</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">theme_output</span><span class="p">,</span> <span class="n">quiet</span><span class="o">=</span><span class="n">quiet</span><span class="p">,</span> <span class="n">debug</span><span class="o">=</span><span class="n">debug</span><span class="p">,</span> <span class="n">pdb</span><span class="o">=</span><span class="n">pdb</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">Exit</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">failed</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">theme</span><span class="p">)</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to build preview for theme '</span><span class="si">{</span><span class="n">theme</span><span class="si">}</span><span class="s2">' (exit </span><span class="si">{</span><span class="n">exc</span><span class="o">.</span><span class="n">exit_code</span><span class="si">}</span><span class="s2">)"</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">stderr</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="n">built</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">theme</span><span class="p">,</span> <span class="n">theme_output</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">built</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">Theme previews generated:"</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">theme</span><span class="p">,</span> <span class="n">theme_output</span> <span class="ow">in</span> <span class="n">built</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">theme</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">theme_output</span><span class="si">}</span><span class="s2">/index.html"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">failed</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">Exit</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="main">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.cli.main">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="n">app</span> <span class="o">=</span> <span class="n">Typer</span><span class="p">()</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="s2">"build"</span><span class="p">)(</span><span class="n">build</span><span class="p">)</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="s2">"debug"</span><span class="p">)(</span><span class="n">debug</span><span class="p">)</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="s2">"preview"</span><span class="p">)(</span><span class="n">preview</span><span class="p">)</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="s2">"wiki"</span><span class="p">)(</span><span class="n">wiki</span><span class="p">)</span>
+    <span class="n">app</span><span class="p">()</span></div>
+
+
+
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+    <span class="n">main</span><span class="p">()</span>
+</pre></div>
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+        <aside class="klink-sidebar">
+
+            
+            
+            <ul>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/configuration.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/api.html">API Reference</a></li>
+</ul>
+
+
+            
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </aside>
+    
+      <div class="clearer"></div>
+    </div>
+        <div class="footer">
+            the yardang authors
+        </div>
+
+        
+  </body>
+</html>

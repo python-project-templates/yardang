@@ -1,0 +1,17 @@
+{
+  "mermaid": "mermaid/mermaid.esm.min.mjs",
+  "layouts": [
+    "mermaid-layout-tidy-tree/mermaid-layout-tidy-tree.esm.min.mjs"
+  ],
+  "diagrams": [
+    "mermaid-zenuml/mermaid-zenuml.esm.min.mjs"
+  ],
+  "extensions": [],
+  "iconPacks": {},
+  "config": {},
+  "lightTheme": "default",
+  "darkTheme": "dark",
+  "toolbar": "always",
+  "maxHeight": "70vh",
+  "minFontScale": 0.7
+}

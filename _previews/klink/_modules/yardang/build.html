@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>yardang.build &#8212; yardang v0.11.0</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
+    <link rel="stylesheet" type="text/css" href="../../_static/css/klink.css?v=14220e7b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/mystnb.11b39860a7a0cbfd473a3ad8a317855267ff0bd372690045ca344a6b62be495e.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/autodoc_pydantic.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_js.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../../_static/searchlite.css?v=4235115c" />
+    <link rel="stylesheet" type="text/css" href="../../_static/styles/custom.css?v=3186dc8e" />
+    <script src="../../_static/documentation_options.js?v=f3b36f1a"></script>
+    <script src="../../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
+    <script data-searchlite-index="searchlite-index.json" defer="defer" src="../../_static/searchlite.js?v=a5320898"></script>
+    <script data-searchlite-adopt="true" defer="defer" src="../../_static/searchlite-ui.js?v=4e4bdd69"></script>
+    <script src="../../_static/js/custom.js?v=956e5d78"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+         
+        
+        <link href='https://fonts.googleapis.com/css?family=Open+Sans:300,400,700' rel='stylesheet' type='text/css'>
+        <link href='https://fonts.googleapis.com/css?family=Droid+Sans+Mono:400,500,700' rel='stylesheet' type='text/css'>
+    
+  </head><body>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <h1>Source code for yardang.build</h1><div class="highlight"><pre>
+<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os.path</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlsplit</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">jinja2</span><span class="w"> </span><span class="kn">import</span> <span class="n">Environment</span><span class="p">,</span> <span class="n">FileSystemLoader</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_config</span><span class="p">,</span> <span class="n">get_config_flex</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"BUNDLED_THEMES"</span><span class="p">,</span> <span class="s2">"generate_docs_configuration"</span><span class="p">,</span> <span class="s2">"generate_wiki_configuration"</span><span class="p">,</span> <span class="s2">"run_doxygen_if_needed"</span><span class="p">,</span> <span class="s2">"theme_module"</span><span class="p">)</span>
+
+<span class="c1"># Themes for which yardang ships per-theme defaults (a bundled ``{theme}.css`` and/or</span>
+<span class="c1"># an optional dependency). Used as the default set for ``yardang preview``.</span>
+<span class="n">BUNDLED_THEMES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"furo"</span><span class="p">,</span> <span class="s2">"sphinxawesome_theme"</span><span class="p">,</span> <span class="s2">"shibuya"</span><span class="p">,</span> <span class="s2">"fuma"</span><span class="p">,</span> <span class="s2">"klink"</span><span class="p">)</span>
+
+<span class="c1"># Themes whose Sphinx package is not importable under the theme's own name.</span>
+<span class="n">_THEME_MODULES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"fuma"</span><span class="p">:</span> <span class="s2">"sphinx_fuma"</span><span class="p">}</span>
+
+
+<div class="viewcode-block" id="theme_module">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.build.theme_module">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">theme_module</span><span class="p">(</span><span class="n">theme</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the importable module that provides ``theme``."""</span>
+    <span class="k">return</span> <span class="n">_THEME_MODULES</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">theme</span><span class="p">,</span> <span class="n">theme</span><span class="p">)</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_github_repository_url</span><span class="p">(</span><span class="n">urls</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Find a GitHub repository in project URLs, preferring source links."""</span>
+    <span class="n">urls</span> <span class="o">=</span> <span class="p">{</span><span class="n">label</span><span class="o">.</span><span class="n">lower</span><span class="p">():</span> <span class="n">url</span> <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">url</span> <span class="ow">in</span> <span class="n">urls</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+    <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">urls</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span> <span class="k">for</span> <span class="n">label</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"repository"</span><span class="p">,</span> <span class="s2">"source"</span><span class="p">,</span> <span class="s2">"source code"</span><span class="p">,</span> <span class="s2">"homepage"</span><span class="p">)]</span>
+    <span class="k">for</span> <span class="n">url</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">urls</span><span class="o">.</span><span class="n">values</span><span class="p">()):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">url</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">((</span><span class="s2">"https://github.com/"</span><span class="p">,</span> <span class="s2">"http://github.com/"</span><span class="p">)):</span>
+            <span class="k">continue</span>
+        <span class="n">parts</span> <span class="o">=</span> <span class="n">urlsplit</span><span class="p">(</span><span class="n">url</span><span class="p">)</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">2</span> <span class="ow">and</span> <span class="n">parts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">and</span> <span class="n">parts</span><span class="p">[</span><span class="mi">1</span><span class="p">]:</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">"https://github.com/</span><span class="si">{</span><span class="n">parts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">parts</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">removesuffix</span><span class="p">(</span><span class="s1">'.git'</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_resolve_custom_asset</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">extension</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">assets_dir</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Resolve custom CSS/JS content for the docs build.</span>
+
+<span class="sd">    Resolution precedence:</span>
+
+<span class="sd">    1. An explicit ``value`` (an existing file path is read; a path-like value</span>
+<span class="sd">       that does not exist is ignored; anything else is treated as raw content).</span>
+<span class="sd">       It replaces the bundled content rather than adding to it.</span>
+<span class="sd">    2. The bundled generic ``custom.{extension}``, followed by the bundled</span>
+<span class="sd">       ``{theme}.{extension}`` when the theme ships one, so per-theme rules win</span>
+<span class="sd">       over the generic defaults.</span>
+<span class="sd">    3. ``None`` when nothing matches.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">value</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">candidate</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+                <span class="k">return</span> <span class="n">candidate</span><span class="o">.</span><span class="n">read_text</span><span class="p">()</span>
+            <span class="n">looks_like_path</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="sa">f</span><span class="s2">".</span><span class="si">{</span><span class="n">extension</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">OSError</span><span class="p">:</span>
+            <span class="n">looks_like_path</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">looks_like_path</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"custom.</span><span class="si">{</span><span class="n">extension</span><span class="si">}</span><span class="s2">"</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">theme</span><span class="p">:</span>
+        <span class="n">names</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">theme</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">extension</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
+        <span class="n">asset</span> <span class="o">=</span> <span class="n">assets_dir</span> <span class="o">/</span> <span class="n">name</span>
+        <span class="k">if</span> <span class="n">asset</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+            <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">asset</span><span class="o">.</span><span class="n">read_text</span><span class="p">())</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">parts</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">part</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">parts</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span>
+
+
+<div class="viewcode-block" id="run_doxygen_if_needed">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.build.run_doxygen_if_needed">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">run_doxygen_if_needed</span><span class="p">(</span>
+    <span class="n">breathe_projects</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">quiet</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Run doxygen for breathe projects if needed.</span>
+
+<span class="sd">    For each project in breathe_projects, checks if the XML output directory</span>
+<span class="sd">    exists. If not, attempts to find a Doxyfile in the parent directory and</span>
+<span class="sd">    runs doxygen to generate the XML.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        breathe_projects: Dict mapping project names to XML output directories.</span>
+<span class="sd">        force: If True, run doxygen even if XML directory already exists.</span>
+<span class="sd">        quiet: If True, suppress doxygen output.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Dict mapping project names to whether doxygen was run successfully.</span>
+<span class="sd">        Returns empty dict if doxygen is not installed.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        &gt;&gt;&gt; results = run_doxygen_if_needed({"mylib": "docs/xml"})</span>
+<span class="sd">        &gt;&gt;&gt; if results.get("mylib"):</span>
+<span class="sd">        ...     print("Doxygen ran successfully")</span>
+<span class="sd">    """</span>
+    <span class="c1"># Check if doxygen is available</span>
+    <span class="n">doxygen_path</span> <span class="o">=</span> <span class="n">shutil</span><span class="o">.</span><span class="n">which</span><span class="p">(</span><span class="s2">"doxygen"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">doxygen_path</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{}</span>
+
+    <span class="n">results</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">project_name</span><span class="p">,</span> <span class="n">xml_path</span> <span class="ow">in</span> <span class="n">breathe_projects</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">xml_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">xml_path</span><span class="p">)</span>
+
+        <span class="c1"># Check if XML already exists (unless force is True)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">force</span> <span class="ow">and</span> <span class="n">xml_dir</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">xml_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.xml"</span><span class="p">)):</span>
+            <span class="n">results</span><span class="p">[</span><span class="n">project_name</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+            <span class="k">continue</span>
+
+        <span class="c1"># Try to find Doxyfile in parent directory of XML output</span>
+        <span class="c1"># Common patterns: xml is in same dir as Doxyfile, or xml/ subdir</span>
+        <span class="n">search_dirs</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">xml_dir</span><span class="o">.</span><span class="n">parent</span><span class="p">,</span>  <span class="c1"># xml is a subdirectory</span>
+            <span class="n">xml_dir</span><span class="p">,</span>  <span class="c1"># xml output is in same directory as Doxyfile</span>
+        <span class="p">]</span>
+
+        <span class="n">doxyfile_path</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">for</span> <span class="n">search_dir</span> <span class="ow">in</span> <span class="n">search_dirs</span><span class="p">:</span>
+            <span class="n">candidate</span> <span class="o">=</span> <span class="n">search_dir</span> <span class="o">/</span> <span class="s2">"Doxyfile"</span>
+            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="n">doxyfile_path</span> <span class="o">=</span> <span class="n">candidate</span>
+                <span class="k">break</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">doxyfile_path</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Warning: No Doxyfile found for project '</span><span class="si">{</span><span class="n">project_name</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
+            <span class="n">results</span><span class="p">[</span><span class="n">project_name</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
+            <span class="k">continue</span>
+
+        <span class="c1"># Run doxygen</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Running doxygen for project '</span><span class="si">{</span><span class="n">project_name</span><span class="si">}</span><span class="s2">'..."</span><span class="p">)</span>
+
+            <span class="k">if</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="n">result</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">(</span>
+                    <span class="p">[</span><span class="n">doxygen_path</span><span class="p">],</span>
+                    <span class="n">cwd</span><span class="o">=</span><span class="n">doxyfile_path</span><span class="o">.</span><span class="n">parent</span><span class="p">,</span>
+                    <span class="n">stdout</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span>
+                    <span class="n">stderr</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span>
+                    <span class="n">check</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">result</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">doxygen_path</span><span class="p">],</span> <span class="n">cwd</span><span class="o">=</span><span class="n">doxyfile_path</span><span class="o">.</span><span class="n">parent</span><span class="p">,</span> <span class="n">check</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="n">results</span><span class="p">[</span><span class="n">project_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">returncode</span> <span class="o">==</span> <span class="mi">0</span>
+
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span> <span class="ow">and</span> <span class="n">result</span><span class="o">.</span><span class="n">returncode</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  Generated XML documentation in </span><span class="si">{</span><span class="n">xml_dir</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  Doxygen failed with return code </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">returncode</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">quiet</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  Error running doxygen: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">results</span><span class="p">[</span><span class="n">project_name</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
+
+    <span class="k">return</span> <span class="n">results</span></div>
+
+
+
+<div class="viewcode-block" id="generate_docs_configuration">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.build.generate_docs_configuration">[docs]</a>
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">generate_docs_configuration</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">project</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">module</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">copyright</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">docs_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">source_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cname</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">pages</span><span class="p">:</span> <span class="nb">list</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">use_autoapi</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">autoapi_ignore</span><span class="p">:</span> <span class="nb">list</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_css</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_js</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">html_output_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">config_base</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">previous_versions</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">adjust_arguments</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">adjust_template</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Generate Sphinx documentation configuration from pyproject.toml.</span>
+
+<span class="sd">    A context manager that creates a temporary Sphinx configuration (conf.py)</span>
+<span class="sd">    based on settings from pyproject.toml and yields the configuration directory</span>
+<span class="sd">    path for use with sphinx-build. If a conf.py already exists in the current</span>
+<span class="sd">    directory, it yields the current directory instead.</span>
+
+<span class="sd">    Configuration is read from the ``[tool.yardang]`` section of pyproject.toml</span>
+<span class="sd">    by default, with breathe/doxygen settings in ``[tool.yardang.breathe]``.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        project: Project name. Falls back to ``[project].name`` or directory name.</span>
+<span class="sd">        title: Documentation title. Falls back to ``[tool.yardang].title`` or project name.</span>
+<span class="sd">        module: Python module name for autoapi. Falls back to project name with</span>
+<span class="sd">            hyphens replaced by underscores.</span>
+<span class="sd">        description: Project description for metadata.</span>
+<span class="sd">        author: Author name. Falls back to first entry in ``[project].authors``.</span>
+<span class="sd">        copyright: Copyright string. Falls back to author name.</span>
+<span class="sd">        version: Version string. Falls back to ``[project].version``.</span>
+<span class="sd">        theme: Sphinx theme name. Defaults to ``"fuma"``.</span>
+<span class="sd">        docs_root: Base URL for hosted documentation. Used for canonical URLs.</span>
+<span class="sd">        root: Path to README or index file to use as documentation root.</span>
+<span class="sd">        source_dir: Existing Sphinx source directory. When set, root names an</span>
+<span class="sd">            existing document relative to this directory and no index is generated.</span>
+<span class="sd">        cname: Custom domain name for GitHub Pages CNAME file.</span>
+<span class="sd">        pages: List of page paths to include in the toctree.</span>
+<span class="sd">        use_autoapi: Whether to use sphinx-autoapi for Python API docs.</span>
+<span class="sd">            Defaults to ``None`` (auto-detect).</span>
+<span class="sd">        custom_css: Path or raw content for custom CSS. When unset, the bundled</span>
+<span class="sd">            generic ``custom.css`` is used, then the bundled ``{theme}.css`` when</span>
+<span class="sd">            the theme ships one. An explicit value replaces both.</span>
+<span class="sd">        custom_js: Path or raw content for custom JS. When unset, the bundled</span>
+<span class="sd">            generic ``custom.js`` is used, then the bundled ``{theme}.js`` when</span>
+<span class="sd">            the theme ships one. An explicit value replaces both.</span>
+<span class="sd">        html_output_dir: Directory where Sphinx writes HTML output. Custom CSS/JS</span>
+<span class="sd">            are placed under ``&lt;html_output_dir&gt;/_static``. Defaults to ``docs/html``.</span>
+<span class="sd">        config_base: Base key in pyproject.toml for configuration.</span>
+<span class="sd">            Defaults to ``"tool.yardang"``.</span>
+<span class="sd">        previous_versions: Whether to generate previous versions documentation.</span>
+<span class="sd">        adjust_arguments: Callback to modify template arguments before rendering.</span>
+<span class="sd">            Receives the args dict and should return the modified dict.</span>
+<span class="sd">        adjust_template: Callback to modify the Jinja2 template before rendering.</span>
+<span class="sd">            Receives the template and should return the modified template.</span>
+
+<span class="sd">    Yields:</span>
+<span class="sd">        str: Path to directory containing the generated conf.py file,</span>
+<span class="sd">            or the current directory if conf.py already exists.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        toml.TomlDecodeError: If pyproject.toml is malformed.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        Basic usage with sphinx-build::</span>
+
+<span class="sd">            from yardang import generate_docs_configuration</span>
+
+<span class="sd">            with generate_docs_configuration() as config_dir:</span>
+<span class="sd">                subprocess.run(["sphinx-build", "-c", config_dir, ".", "docs/html"])</span>
+
+<span class="sd">        With custom arguments callback::</span>
+
+<span class="sd">            def customize(args):</span>
+<span class="sd">                args["html_theme_options"]["sidebar_hide_name"] = True</span>
+<span class="sd">                return args</span>
+
+<span class="sd">            with generate_docs_configuration(adjust_arguments=customize) as config_dir:</span>
+<span class="sd">                # build docs...</span>
+
+<span class="sd">    Note:</span>
+<span class="sd">        Breathe/Doxygen configuration is loaded from ``[tool.yardang.breathe]``</span>
+<span class="sd">        with the following options:</span>
+
+<span class="sd">        - ``projects``: Dict mapping project names to Doxygen XML directories</span>
+<span class="sd">        - ``default-project``: Default project for breathe directives</span>
+<span class="sd">        - ``domain-by-extension``: Map file extensions to Sphinx domains</span>
+<span class="sd">        - ``show-define-initializer``: Show macro initializer values (default: True)</span>
+<span class="sd">        - ``show-enumvalue-initializer``: Show enum value initializers (default: True)</span>
+<span class="sd">        - ``show-include``: Show #include directives (default: True)</span>
+<span class="sd">        - ``use-project-refids``: Prefix refids with project name (default: True)</span>
+<span class="sd">    """</span>
+    <span class="n">config_base</span> <span class="o">=</span> <span class="n">config_base</span> <span class="k">if</span> <span class="n">config_base</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">"tool.yardang"</span>
+    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="s2">"conf.py"</span><span class="p">):</span>
+        <span class="c1"># yield folder path to sphinx build</span>
+        <span class="k">yield</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">curdir</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># load configuration</span>
+        <span class="n">default_data</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getcwd</span><span class="p">())[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">project</span> <span class="o">=</span> <span class="n">project</span> <span class="k">if</span> <span class="n">project</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">default_data</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+        <span class="n">title</span> <span class="o">=</span> <span class="n">title</span> <span class="k">if</span> <span class="n">title</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"title"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="n">default_data</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+        <span class="n">module</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">module</span>
+            <span class="k">if</span> <span class="n">module</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"module"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="n">project</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"-"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">default_data</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"-"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">description</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">description</span>
+            <span class="k">if</span> <span class="n">description</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"description"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">default_data</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"-"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">author</span> <span class="o">=</span> <span class="n">author</span> <span class="k">if</span> <span class="n">author</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"authors"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">author</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">author</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">author</span> <span class="o">=</span> <span class="n">author</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">author</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"The </span><span class="si">{</span><span class="n">project</span><span class="si">}</span><span class="s2"> authors"</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">author</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="n">author</span> <span class="o">=</span> <span class="n">author</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span>
+        <span class="n">copyright</span> <span class="o">=</span> <span class="n">copyright</span> <span class="k">if</span> <span class="n">copyright</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">author</span>
+        <span class="n">theme</span> <span class="o">=</span> <span class="n">theme</span> <span class="k">if</span> <span class="n">theme</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"theme"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">"fuma"</span>
+        <span class="n">version</span> <span class="o">=</span> <span class="n">version</span> <span class="k">if</span> <span class="n">version</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"version"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+        <span class="n">docs_root</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">docs_root</span>
+            <span class="k">if</span> <span class="n">docs_root</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"docs-host"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls.Homepage"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls.homepage"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls.Documentation"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls.documentation"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls.Source"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls.source"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="s2">""</span>
+        <span class="p">)</span>
+        <span class="n">root</span> <span class="o">=</span> <span class="n">root</span> <span class="k">if</span> <span class="n">root</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"root"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="n">cname</span> <span class="o">=</span> <span class="n">cname</span> <span class="k">if</span> <span class="n">cname</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"cname"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="n">pages</span> <span class="o">=</span> <span class="n">pages</span> <span class="k">if</span> <span class="n">pages</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"pages"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+        <span class="n">use_autoapi</span> <span class="o">=</span> <span class="n">use_autoapi</span> <span class="k">if</span> <span class="n">use_autoapi</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"use-autoapi"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="n">autoapi_ignore</span> <span class="o">=</span> <span class="n">autoapi_ignore</span> <span class="k">if</span> <span class="n">autoapi_ignore</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"autoapi-ignore"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+
+        <span class="n">custom_css</span> <span class="o">=</span> <span class="n">custom_css</span> <span class="k">if</span> <span class="n">custom_css</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"custom-css"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="n">custom_js</span> <span class="o">=</span> <span class="n">custom_js</span> <span class="k">if</span> <span class="n">custom_js</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"custom-js"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="n">assets_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span>
+        <span class="n">custom_css_content</span> <span class="o">=</span> <span class="n">_resolve_custom_asset</span><span class="p">(</span><span class="n">custom_css</span><span class="p">,</span> <span class="n">theme</span><span class="p">,</span> <span class="s2">"css"</span><span class="p">,</span> <span class="n">assets_dir</span><span class="o">=</span><span class="n">assets_dir</span><span class="p">)</span>
+        <span class="n">custom_js_content</span> <span class="o">=</span> <span class="n">_resolve_custom_asset</span><span class="p">(</span><span class="n">custom_js</span><span class="p">,</span> <span class="n">theme</span><span class="p">,</span> <span class="s2">"js"</span><span class="p">,</span> <span class="n">assets_dir</span><span class="o">=</span><span class="n">assets_dir</span><span class="p">)</span>
+
+        <span class="n">source_dir</span> <span class="o">=</span> <span class="n">source_dir</span> <span class="ow">or</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"source-dir"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="n">existing_source</span> <span class="o">=</span> <span class="n">source_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">existing_source</span><span class="p">:</span>
+            <span class="n">source_dir</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">source_dir</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span>
+            <span class="n">root</span> <span class="o">=</span> <span class="n">root</span> <span class="ow">or</span> <span class="s2">"index.rst"</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">source_dir</span><span class="p">)</span> <span class="o">/</span> <span class="n">root</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">source_dir</span><span class="p">)</span> <span class="o">/</span> <span class="n">root</span><span class="p">))</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">source_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">curdir</span>
+
+        <span class="n">configuration_args</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">config_option</span><span class="p">,</span> <span class="n">default</span> <span class="ow">in</span> <span class="p">{</span>
+            <span class="c1"># sphinx generic</span>
+            <span class="s2">"extensions"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"html_theme_options"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"html_static_path"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"html_extra_path"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"html_css_files"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"html_js_files"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"intersphinx_mapping"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"source_suffix"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"exclude_patterns"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"language"</span><span class="p">:</span> <span class="s2">"en"</span><span class="p">,</span>
+            <span class="s2">"pygments_style"</span><span class="p">:</span> <span class="s2">"sphinx"</span><span class="p">,</span>
+            <span class="c1"># myst/myst-nb</span>
+            <span class="s2">"myst_enable_extensions"</span><span class="p">:</span> <span class="p">[</span>
+                <span class="s2">"amsmath"</span><span class="p">,</span>
+                <span class="c1"># "attrs_inline",</span>
+                <span class="s2">"colon_fence"</span><span class="p">,</span>
+                <span class="c1"># "deflist",</span>
+                <span class="s2">"dollarmath"</span><span class="p">,</span>
+                <span class="c1"># "fieldlist",</span>
+                <span class="c1"># "html_admonition",</span>
+                <span class="s2">"html_image"</span><span class="p">,</span>
+                <span class="c1"># "linkify",</span>
+                <span class="c1"># "replacements",</span>
+                <span class="c1"># "smartquotes",</span>
+                <span class="c1"># "strikethrough",</span>
+                <span class="c1"># "substitution",</span>
+                <span class="c1"># "tasklist",</span>
+            <span class="p">],</span>
+            <span class="s2">"myst_fence_as_directive"</span><span class="p">:</span> <span class="p">[</span>
+                <span class="s2">"mermaid"</span><span class="p">,</span>
+                <span class="c1"># breathe/doxygen directives</span>
+                <span class="s2">"doxygenindex"</span><span class="p">,</span>
+                <span class="s2">"doxygenfunction"</span><span class="p">,</span>
+                <span class="s2">"doxygenstruct"</span><span class="p">,</span>
+                <span class="s2">"doxygenclass"</span><span class="p">,</span>
+                <span class="s2">"doxygennamespace"</span><span class="p">,</span>
+                <span class="s2">"doxygengroup"</span><span class="p">,</span>
+                <span class="s2">"doxygentypedef"</span><span class="p">,</span>
+                <span class="s2">"doxygenenum"</span><span class="p">,</span>
+                <span class="s2">"doxygenfile"</span><span class="p">,</span>
+                <span class="s2">"doxygendefine"</span><span class="p">,</span>
+                <span class="s2">"doxygenunion"</span><span class="p">,</span>
+                <span class="s2">"doxygenvariable"</span><span class="p">,</span>
+                <span class="c1"># sphinxcontrib-rust directives</span>
+                <span class="s2">"rust:crate"</span><span class="p">,</span>
+                <span class="s2">"rust:module"</span><span class="p">,</span>
+                <span class="s2">"rust:struct"</span><span class="p">,</span>
+                <span class="s2">"rust:enum"</span><span class="p">,</span>
+                <span class="s2">"rust:function"</span><span class="p">,</span>
+                <span class="s2">"rust:executable"</span><span class="p">,</span>
+                <span class="s2">"rust:trait"</span><span class="p">,</span>
+                <span class="s2">"rust:impl"</span><span class="p">,</span>
+                <span class="s2">"rust:type"</span><span class="p">,</span>
+                <span class="s2">"rust:use"</span><span class="p">,</span>
+                <span class="s2">"rust:variable"</span><span class="p">,</span>
+                <span class="s2">"rust:macro"</span><span class="p">,</span>
+                <span class="c1"># sphinx-js directives</span>
+                <span class="s2">"js:autofunction"</span><span class="p">,</span>
+                <span class="s2">"js:autoclass"</span><span class="p">,</span>
+                <span class="s2">"js:autoattribute"</span><span class="p">,</span>
+                <span class="s2">"js:automodule"</span><span class="p">,</span>
+                <span class="s2">"js:autosummary"</span><span class="p">,</span>
+                <span class="c1"># common sphinx directives</span>
+                <span class="s2">"toctree"</span><span class="p">,</span>
+                <span class="s2">"literalinclude"</span><span class="p">,</span>
+                <span class="s2">"include"</span><span class="p">,</span>
+            <span class="p">],</span>
+            <span class="s2">"nb_execution_mode"</span><span class="p">:</span> <span class="s2">"off"</span><span class="p">,</span>
+            <span class="s2">"nb_execution_excludepatterns"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="c1"># autodoc/autodoc-pydantic</span>
+            <span class="s2">"autodoc_pydantic_field_list_validators"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_field_show_constraints"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_model_member_order"</span><span class="p">:</span> <span class="s2">"bysource"</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_model_show_config_summary"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_model_show_field_summary"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_model_show_json"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_model_show_validator_summary"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_model_show_validator_members"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"autodoc_pydantic_settings_show_json"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="c1"># sphinx-reredirects</span>
+            <span class="s2">"redirects"</span><span class="p">:</span> <span class="p">{},</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">configuration_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="n">config_option</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">configuration_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">configuration_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">default</span>
+
+        <span class="k">if</span> <span class="n">theme</span> <span class="o">==</span> <span class="s2">"fuma"</span><span class="p">:</span>
+            <span class="n">project_urls</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"urls"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+            <span class="n">theme_options</span> <span class="o">=</span> <span class="n">configuration_args</span><span class="p">[</span><span class="s2">"html_theme_options"</span><span class="p">]</span>
+            <span class="k">if</span> <span class="s2">"github_url"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">theme_options</span><span class="p">:</span>
+                <span class="n">github_url</span> <span class="o">=</span> <span class="n">_github_repository_url</span><span class="p">(</span><span class="n">project_urls</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">github_url</span><span class="p">:</span>
+                    <span class="n">theme_options</span><span class="p">[</span><span class="s2">"github_url"</span><span class="p">]</span> <span class="o">=</span> <span class="n">github_url</span>
+            <span class="k">if</span> <span class="s2">"nav_links"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">theme_options</span><span class="p">:</span>
+                <span class="n">urls</span> <span class="o">=</span> <span class="p">{</span><span class="n">label</span><span class="o">.</span><span class="n">lower</span><span class="p">():</span> <span class="n">url</span> <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">url</span> <span class="ow">in</span> <span class="n">project_urls</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+                <span class="n">links</span> <span class="o">=</span> <span class="p">[]</span>
+                <span class="n">seen</span> <span class="o">=</span> <span class="p">{</span><span class="n">theme_options</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"github_url"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)}</span>
+                <span class="k">for</span> <span class="n">link_title</span><span class="p">,</span> <span class="n">url</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">"Home"</span><span class="p">,</span> <span class="n">urls</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"homepage"</span><span class="p">)),</span> <span class="p">(</span><span class="s2">"Docs"</span><span class="p">,</span> <span class="n">urls</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"documentation"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">urls</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"docs"</span><span class="p">))):</span>
+                    <span class="k">if</span> <span class="n">url</span> <span class="ow">and</span> <span class="n">url</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
+                        <span class="n">links</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"title"</span><span class="p">:</span> <span class="n">link_title</span><span class="p">,</span> <span class="s2">"url"</span><span class="p">:</span> <span class="n">url</span><span class="p">})</span>
+                        <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">url</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">))</span>
+                <span class="k">if</span> <span class="n">links</span><span class="p">:</span>
+                    <span class="n">theme_options</span><span class="p">[</span><span class="s2">"nav_links"</span><span class="p">]</span> <span class="o">=</span> <span class="n">links</span>
+
+        <span class="k">if</span> <span class="n">existing_source</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">option</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"html_static_path"</span><span class="p">,</span> <span class="s2">"html_extra_path"</span><span class="p">):</span>
+                <span class="n">configuration_args</span><span class="p">[</span><span class="n">option</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">source_dir</span><span class="p">)</span> <span class="o">/</span> <span class="n">path</span><span class="p">)</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">configuration_args</span><span class="p">[</span><span class="n">option</span><span class="p">]]</span>
+
+        <span class="c1"># Load breathe/doxygen configuration from tool.yardang.breathe</span>
+        <span class="n">breathe_config_base</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_base</span><span class="si">}</span><span class="s2">.breathe"</span>
+        <span class="n">breathe_args</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">config_option</span><span class="p">,</span> <span class="n">default</span> <span class="ow">in</span> <span class="p">{</span>
+            <span class="c1"># breathe/doxygen</span>
+            <span class="s2">"breathe_projects"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"breathe_default_project"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"breathe_domain_by_extension"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"h"</span><span class="p">:</span> <span class="s2">"cpp"</span><span class="p">,</span> <span class="s2">"hpp"</span><span class="p">:</span> <span class="s2">"cpp"</span><span class="p">,</span> <span class="s2">"cpp"</span><span class="p">:</span> <span class="s2">"cpp"</span><span class="p">,</span> <span class="s2">"c"</span><span class="p">:</span> <span class="s2">"c"</span><span class="p">,</span> <span class="s2">"py"</span><span class="p">:</span> <span class="s2">"py"</span><span class="p">,</span> <span class="s2">"cs"</span><span class="p">:</span> <span class="s2">"cs"</span><span class="p">},</span>
+            <span class="s2">"breathe_domain_by_file_pattern"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"breathe_projects_source"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"breathe_build_directory"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"breathe_default_members"</span><span class="p">:</span> <span class="p">(),</span>
+            <span class="s2">"breathe_show_define_initializer"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"breathe_show_enumvalue_initializer"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"breathe_show_include"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"breathe_implementation_filename_extensions"</span><span class="p">:</span> <span class="p">[</span><span class="s2">".c"</span><span class="p">,</span> <span class="s2">".cc"</span><span class="p">,</span> <span class="s2">".cpp"</span><span class="p">],</span>
+            <span class="s2">"breathe_doxygen_config_options"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"breathe_doxygen_aliases"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"breathe_use_project_refids"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"breathe_order_parameters_first"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"breathe_separate_member_pages"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># config keys in toml use hyphens, not underscores, and no breathe_ prefix</span>
+            <span class="n">toml_key</span> <span class="o">=</span> <span class="n">config_option</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"breathe_"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+            <span class="n">breathe_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="n">toml_key</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">breathe_config_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">breathe_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">breathe_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">default</span>
+
+        <span class="c1"># Determine if breathe should be used</span>
+        <span class="n">use_breathe</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects"</span><span class="p">]</span> <span class="ow">or</span> <span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects_source"</span><span class="p">]</span> <span class="ow">or</span> <span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_default_project"</span><span class="p">])</span>
+
+        <span class="c1"># Auto-run doxygen if configured and projects exist</span>
+        <span class="n">auto_run_doxygen</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"auto-run-doxygen"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">breathe_config_base</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">auto_run_doxygen</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">auto_run_doxygen</span> <span class="o">=</span> <span class="kc">True</span>  <span class="c1"># Default to True</span>
+        <span class="k">if</span> <span class="n">use_breathe</span> <span class="ow">and</span> <span class="n">auto_run_doxygen</span> <span class="ow">and</span> <span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects"</span><span class="p">]:</span>
+            <span class="n">run_doxygen_if_needed</span><span class="p">(</span><span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects"</span><span class="p">])</span>
+
+        <span class="c1"># Convert relative paths in html_extra_path to absolute paths</span>
+        <span class="c1"># This is needed because the conf.py is generated in a temp directory</span>
+        <span class="k">if</span> <span class="n">configuration_args</span><span class="p">[</span><span class="s2">"html_extra_path"</span><span class="p">]:</span>
+            <span class="n">configuration_args</span><span class="p">[</span><span class="s2">"html_extra_path"</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span> <span class="k">else</span> <span class="n">path</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">configuration_args</span><span class="p">[</span><span class="s2">"html_extra_path"</span><span class="p">]</span>
+            <span class="p">]</span>
+
+        <span class="c1"># Convert relative paths in breathe_projects to absolute paths</span>
+        <span class="c1"># This is needed because the conf.py is generated in a temp directory</span>
+        <span class="k">if</span> <span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects"</span><span class="p">]:</span>
+            <span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span> <span class="k">else</span> <span class="n">path</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">breathe_args</span><span class="p">[</span><span class="s2">"breathe_projects"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+            <span class="p">}</span>
+
+        <span class="c1"># Load sphinxcontrib-rust configuration from tool.yardang.sphinx-rust</span>
+        <span class="n">rust_config_base</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_base</span><span class="si">}</span><span class="s2">.sphinx-rust"</span>
+        <span class="n">rust_args</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">config_option</span><span class="p">,</span> <span class="n">default</span> <span class="ow">in</span> <span class="p">{</span>
+            <span class="c1"># sphinxcontrib-rust</span>
+            <span class="s2">"rust_crates"</span><span class="p">:</span> <span class="p">{},</span>
+            <span class="s2">"rust_doc_dir"</span><span class="p">:</span> <span class="s2">"api"</span><span class="p">,</span>
+            <span class="c1"># Rust doc comments are markdown, unlike the extension's own "rst" default</span>
+            <span class="s2">"rust_rustdoc_fmt"</span><span class="p">:</span> <span class="s2">"md"</span><span class="p">,</span>
+            <span class="s2">"rust_visibility"</span><span class="p">:</span> <span class="s2">"pub"</span><span class="p">,</span>
+            <span class="s2">"rust_strip_src"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"rust_generate_mode"</span><span class="p">:</span> <span class="s2">"changed"</span><span class="p">,</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># config keys in toml use hyphens, not underscores, and no rust_ prefix</span>
+            <span class="n">toml_key</span> <span class="o">=</span> <span class="n">config_option</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"rust_"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+            <span class="n">rust_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="n">toml_key</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">rust_config_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">rust_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">rust_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">default</span>
+
+        <span class="c1"># Determine if sphinxcontrib-rust should be used</span>
+        <span class="n">use_sphinx_rust</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">rust_args</span><span class="p">[</span><span class="s2">"rust_crates"</span><span class="p">])</span>
+
+        <span class="c1"># Crates are a name -&gt; directory mapping; the generator needs absolute paths</span>
+        <span class="k">if</span> <span class="n">rust_args</span><span class="p">[</span><span class="s2">"rust_crates"</span><span class="p">]:</span>
+            <span class="n">rust_args</span><span class="p">[</span><span class="s2">"rust_crates"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span> <span class="k">else</span> <span class="n">path</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">rust_args</span><span class="p">[</span><span class="s2">"rust_crates"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+            <span class="p">}</span>
+
+        <span class="c1"># Load sphinx-js configuration from tool.yardang.sphinx-js</span>
+        <span class="n">js_config_base</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_base</span><span class="si">}</span><span class="s2">.sphinx-js"</span>
+        <span class="n">js_args</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">config_option</span><span class="p">,</span> <span class="n">default</span> <span class="ow">in</span> <span class="p">{</span>
+            <span class="c1"># sphinx-js</span>
+            <span class="s2">"js_language"</span><span class="p">:</span> <span class="s2">"javascript"</span><span class="p">,</span>
+            <span class="s2">"js_source_path"</span><span class="p">:</span> <span class="p">[],</span>
+            <span class="s2">"root_for_relative_js_paths"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"jsdoc_config_path"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"jsdoc_tsconfig_path"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"ts_type_bold"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># config keys in toml use hyphens, not underscores, and no js_ prefix for some</span>
+            <span class="n">toml_key</span> <span class="o">=</span> <span class="n">config_option</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+            <span class="n">js_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="n">toml_key</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">js_config_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">js_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">js_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">default</span>
+
+        <span class="c1"># Determine if sphinx-js should be used</span>
+        <span class="n">use_sphinx_js</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">])</span>
+
+        <span class="c1"># Convert relative paths in js_source_path to absolute paths</span>
+        <span class="k">if</span> <span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">]:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">],</span> <span class="nb">str</span><span class="p">):</span>
+                <span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">])</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+                    <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span> <span class="k">else</span> <span class="n">path</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">js_args</span><span class="p">[</span><span class="s2">"js_source_path"</span><span class="p">]</span>
+                <span class="p">]</span>
+
+        <span class="c1"># Convert relative paths for jsdoc config files</span>
+        <span class="k">if</span> <span class="n">js_args</span><span class="p">[</span><span class="s2">"jsdoc_config_path"</span><span class="p">]:</span>
+            <span class="n">js_args</span><span class="p">[</span><span class="s2">"jsdoc_config_path"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">js_args</span><span class="p">[</span><span class="s2">"jsdoc_config_path"</span><span class="p">])</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span>
+        <span class="k">if</span> <span class="n">js_args</span><span class="p">[</span><span class="s2">"jsdoc_tsconfig_path"</span><span class="p">]:</span>
+            <span class="n">js_args</span><span class="p">[</span><span class="s2">"jsdoc_tsconfig_path"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">js_args</span><span class="p">[</span><span class="s2">"jsdoc_tsconfig_path"</span><span class="p">])</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span>
+        <span class="k">if</span> <span class="n">js_args</span><span class="p">[</span><span class="s2">"root_for_relative_js_paths"</span><span class="p">]:</span>
+            <span class="n">js_args</span><span class="p">[</span><span class="s2">"root_for_relative_js_paths"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">js_args</span><span class="p">[</span><span class="s2">"root_for_relative_js_paths"</span><span class="p">])</span><span class="o">.</span><span class="n">resolve</span><span class="p">())</span>
+
+        <span class="c1"># Load wiki configuration from tool.yardang.wiki</span>
+        <span class="n">wiki_config_base</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_base</span><span class="si">}</span><span class="s2">.wiki"</span>
+        <span class="n">wiki_args</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">config_option</span><span class="p">,</span> <span class="n">default</span> <span class="ow">in</span> <span class="p">{</span>
+            <span class="c1"># wiki/markdown builder</span>
+            <span class="s2">"wiki_enabled"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"wiki_output_dir"</span><span class="p">:</span> <span class="s2">"docs/wiki"</span><span class="p">,</span>
+            <span class="s2">"wiki_generate_sidebar"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"wiki_generate_footer"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"wiki_fix_links"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"wiki_footer_docs_url"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"wiki_footer_repo_url"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="c1"># sphinx-markdown-builder options</span>
+            <span class="s2">"markdown_anchor_sections"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"markdown_anchor_signatures"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+            <span class="s2">"markdown_docinfo"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"markdown_http_base"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"markdown_uri_doc_suffix"</span><span class="p">:</span> <span class="s2">".md"</span><span class="p">,</span>
+            <span class="s2">"markdown_bullet"</span><span class="p">:</span> <span class="s2">"-"</span><span class="p">,</span>
+            <span class="s2">"markdown_flavor"</span><span class="p">:</span> <span class="s2">"github"</span><span class="p">,</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="c1"># config keys in toml use hyphens, not underscores, and no wiki_ prefix for wiki-specific options</span>
+            <span class="k">if</span> <span class="n">config_option</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"wiki_"</span><span class="p">):</span>
+                <span class="n">toml_key</span> <span class="o">=</span> <span class="n">config_option</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"wiki_"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">toml_key</span> <span class="o">=</span> <span class="n">config_option</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+            <span class="n">wiki_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="n">toml_key</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">wiki_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">wiki_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">default</span>
+
+        <span class="c1"># Determine if wiki/markdown output should be generated</span>
+        <span class="n">use_wiki</span> <span class="o">=</span> <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_enabled"</span><span class="p">]</span>
+
+        <span class="c1"># Load LLM-friendly documentation configuration from tool.yardang.llms</span>
+        <span class="n">llms_config_base</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_base</span><span class="si">}</span><span class="s2">.llms"</span>
+        <span class="n">llms_args</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">config_option</span><span class="p">,</span> <span class="n">default</span> <span class="ow">in</span> <span class="p">{</span>
+            <span class="s2">"llms_enabled"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s2">"llms_description"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"description"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="s2">"project"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"llms_full_build"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="p">}</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">toml_key</span> <span class="o">=</span> <span class="n">config_option</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"llms_"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+            <span class="n">llms_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="n">toml_key</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">llms_config_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">llms_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">llms_args</span><span class="p">[</span><span class="n">config_option</span><span class="p">]</span> <span class="o">=</span> <span class="n">default</span>
+
+        <span class="c1"># Determine if llms.txt output should be generated</span>
+        <span class="n">use_llms</span> <span class="o">=</span> <span class="n">llms_args</span><span class="p">[</span><span class="s2">"llms_enabled"</span><span class="p">]</span>
+
+        <span class="c1"># Search is theme-independent, so it defaults on for every theme.</span>
+        <span class="n">use_search</span> <span class="o">=</span> <span class="n">get_config_flex</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"use-search"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">config_base</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">use_search</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">use_search</span> <span class="o">=</span> <span class="kc">True</span>
+
+        <span class="c1"># create a temporary directory to store the conf.py file in</span>
+        <span class="k">with</span> <span class="n">TemporaryDirectory</span><span class="p">()</span> <span class="k">as</span> <span class="n">td</span><span class="p">:</span>
+            <span class="n">templateEnv</span> <span class="o">=</span> <span class="n">Environment</span><span class="p">(</span><span class="n">loader</span><span class="o">=</span><span class="n">FileSystemLoader</span><span class="p">(</span><span class="n">searchpath</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">resolve</span><span class="p">())))</span>
+
+            <span class="n">args</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+                <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
+                <span class="n">title</span><span class="o">=</span><span class="n">title</span><span class="p">,</span>
+                <span class="n">module</span><span class="o">=</span><span class="n">module</span><span class="p">,</span>
+                <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
+                <span class="n">author</span><span class="o">=</span><span class="n">author</span><span class="p">,</span>
+                <span class="n">copyright</span><span class="o">=</span><span class="n">copyright</span><span class="p">,</span>
+                <span class="n">version</span><span class="o">=</span><span class="n">version</span><span class="p">,</span>
+                <span class="n">theme</span><span class="o">=</span><span class="n">theme</span><span class="p">,</span>
+                <span class="n">docs_root</span><span class="o">=</span><span class="n">docs_root</span><span class="p">,</span>
+                <span class="n">root</span><span class="o">=</span><span class="n">root</span><span class="p">,</span>
+                <span class="n">cname</span><span class="o">=</span><span class="n">cname</span><span class="p">,</span>
+                <span class="n">pages</span><span class="o">=</span><span class="n">pages</span><span class="p">,</span>
+                <span class="n">use_autoapi</span><span class="o">=</span><span class="n">use_autoapi</span><span class="p">,</span>
+                <span class="n">autoapi_ignore</span><span class="o">=</span><span class="n">autoapi_ignore</span><span class="p">,</span>
+                <span class="n">source_dir</span><span class="o">=</span><span class="n">source_dir</span><span class="p">,</span>
+                <span class="n">existing_source</span><span class="o">=</span><span class="n">existing_source</span><span class="p">,</span>
+                <span class="n">master_doc</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="n">root</span><span class="p">)</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">as_posix</span><span class="p">()</span> <span class="k">if</span> <span class="n">existing_source</span> <span class="k">else</span> <span class="s2">"index"</span><span class="p">,</span>
+                <span class="n">previous_versions</span><span class="o">=</span><span class="n">previous_versions</span><span class="p">,</span>
+                <span class="n">use_breathe</span><span class="o">=</span><span class="n">use_breathe</span><span class="p">,</span>
+                <span class="n">use_sphinx_rust</span><span class="o">=</span><span class="n">use_sphinx_rust</span><span class="p">,</span>
+                <span class="n">use_sphinx_js</span><span class="o">=</span><span class="n">use_sphinx_js</span><span class="p">,</span>
+                <span class="n">use_wiki</span><span class="o">=</span><span class="n">use_wiki</span><span class="p">,</span>
+                <span class="n">use_llms</span><span class="o">=</span><span class="n">use_llms</span><span class="p">,</span>
+                <span class="n">use_search</span><span class="o">=</span><span class="n">use_search</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">breathe_args</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">rust_args</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">js_args</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">wiki_args</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">llms_args</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">configuration_args</span><span class="p">,</span>
+            <span class="p">)</span>
+
+            <span class="c1"># adjust arguments if a callable is provided</span>
+            <span class="k">if</span> <span class="n">adjust_arguments</span><span class="p">:</span>
+                <span class="n">args</span> <span class="o">=</span> <span class="n">adjust_arguments</span><span class="p">(</span><span class="n">args</span><span class="p">)</span>
+
+            <span class="c1"># load the templatized conf.py file</span>
+            <span class="n">template</span> <span class="o">=</span> <span class="n">templateEnv</span><span class="o">.</span><span class="n">get_template</span><span class="p">(</span><span class="s2">"conf.py.j2"</span><span class="p">)</span>
+
+            <span class="c1"># adjust the template if a callable is provided</span>
+            <span class="k">if</span> <span class="n">adjust_template</span><span class="p">:</span>
+                <span class="n">template</span> <span class="o">=</span> <span class="n">adjust_template</span><span class="p">(</span><span class="n">template</span><span class="p">)</span>
+
+            <span class="c1"># Render</span>
+            <span class="n">template</span> <span class="o">=</span> <span class="n">template</span><span class="o">.</span><span class="n">render</span><span class="p">(</span><span class="o">**</span><span class="n">args</span><span class="p">)</span>
+
+            <span class="c1"># dump to file</span>
+            <span class="n">template_file</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">td</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"conf.py"</span>
+            <span class="n">template_file</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">template</span><span class="p">)</span>
+
+            <span class="c1"># write custom css and customjs into the html output's static dir</span>
+            <span class="n">html_output</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">html_output_dir</span><span class="p">)</span> <span class="k">if</span> <span class="n">html_output_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"docs/html"</span><span class="p">)</span>
+            <span class="n">styles_dir</span> <span class="o">=</span> <span class="n">html_output</span> <span class="o">/</span> <span class="s2">"_static"</span> <span class="o">/</span> <span class="s2">"styles"</span>
+            <span class="n">styles_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="p">(</span><span class="n">styles_dir</span> <span class="o">/</span> <span class="s2">"custom.css"</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">custom_css_content</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span>
+            <span class="n">js_dir</span> <span class="o">=</span> <span class="n">html_output</span> <span class="o">/</span> <span class="s2">"_static"</span> <span class="o">/</span> <span class="s2">"js"</span>
+            <span class="n">js_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="p">(</span><span class="n">js_dir</span> <span class="o">/</span> <span class="s2">"custom.js"</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">custom_js_content</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span>
+
+            <span class="c1"># append docs-specific ignores to gitignore</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">existing_source</span> <span class="ow">and</span> <span class="n">Path</span><span class="p">(</span><span class="s2">".gitignore"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="n">has_html_build_folder</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="n">has_index_md</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">".gitignore"</span><span class="p">,</span> <span class="s2">"r+"</span><span class="p">)</span> <span class="k">as</span> <span class="n">fp</span><span class="p">:</span>
+                    <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">fp</span><span class="p">:</span>
+                        <span class="k">if</span> <span class="s2">"docs/html"</span> <span class="ow">in</span> <span class="n">line</span><span class="p">:</span>
+                            <span class="n">has_html_build_folder</span> <span class="o">=</span> <span class="kc">True</span>
+                        <span class="k">if</span> <span class="s2">"index.md"</span> <span class="ow">in</span> <span class="n">line</span><span class="p">:</span>
+                            <span class="n">has_index_md</span> <span class="o">=</span> <span class="kc">True</span>
+                    <span class="k">if</span> <span class="ow">not</span> <span class="n">has_html_build_folder</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">has_index_md</span><span class="p">:</span>
+                        <span class="n">fp</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+                        <span class="k">if</span> <span class="ow">not</span> <span class="n">has_html_build_folder</span><span class="p">:</span>
+                            <span class="n">fp</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"docs/html</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+                        <span class="k">if</span> <span class="ow">not</span> <span class="n">has_index_md</span><span class="p">:</span>
+                            <span class="n">fp</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"index.md</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">existing_source</span> <span class="ow">and</span> <span class="s2">"index.md"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">pages</span><span class="p">:</span>
+                <span class="n">Path</span><span class="p">(</span><span class="s2">"index.md"</span><span class="p">)</span><span class="o">.</span><span class="n">touch</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="c1"># yield folder path to sphinx build</span>
+            <span class="k">yield</span> <span class="n">td</span></div>
+
+
+
+<div class="viewcode-block" id="generate_wiki_configuration">
+<a class="viewcode-back" href="../../docs/src/api.html#yardang.build.generate_wiki_configuration">[docs]</a>
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">generate_wiki_configuration</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">project</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">module</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">copyright</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"fuma"</span><span class="p">,</span>
+    <span class="n">docs_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">cname</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">pages</span><span class="p">:</span> <span class="nb">list</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">use_autoapi</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">autoapi_ignore</span><span class="p">:</span> <span class="nb">list</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_css</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">custom_js</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">config_base</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"tool.yardang"</span><span class="p">,</span>
+    <span class="n">previous_versions</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">adjust_arguments</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">adjust_template</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Generate Sphinx configuration for GitHub Wiki markdown output.</span>
+
+<span class="sd">    A context manager similar to generate_docs_configuration, but configured</span>
+<span class="sd">    for building markdown output suitable for GitHub Wiki using</span>
+<span class="sd">    sphinx-markdown-builder.</span>
+
+<span class="sd">    This adds the sphinx_markdown_builder extension and sets appropriate</span>
+<span class="sd">    options for GitHub-flavored markdown output.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        project: Project name. Falls back to ``[project].name`` or directory name.</span>
+<span class="sd">        title: Documentation title. Falls back to ``[tool.yardang].title`` or project name.</span>
+<span class="sd">        module: Python module name for autoapi. Falls back to project name with</span>
+<span class="sd">            hyphens replaced by underscores.</span>
+<span class="sd">        description: Project description for metadata.</span>
+<span class="sd">        author: Author name. Falls back to first entry in ``[project].authors``.</span>
+<span class="sd">        copyright: Copyright string. Falls back to author name.</span>
+<span class="sd">        version: Version string. Falls back to ``[project].version``.</span>
+<span class="sd">        theme: Sphinx theme name. Defaults to ``"fuma"``.</span>
+<span class="sd">        docs_root: Base URL for hosted documentation. Used for canonical URLs.</span>
+<span class="sd">        root: Path to README or index file to use as documentation root.</span>
+<span class="sd">        cname: Custom domain name for GitHub Pages CNAME file.</span>
+<span class="sd">        pages: List of page paths to include in the toctree.</span>
+<span class="sd">        use_autoapi: Whether to use sphinx-autoapi for Python API docs.</span>
+<span class="sd">        custom_css: Path to custom CSS file.</span>
+<span class="sd">        custom_js: Path to custom JavaScript file.</span>
+<span class="sd">        config_base: Base key in pyproject.toml for configuration.</span>
+<span class="sd">        previous_versions: Whether to generate previous versions documentation.</span>
+<span class="sd">        adjust_arguments: Callback to modify template arguments before rendering.</span>
+<span class="sd">        adjust_template: Callback to modify the Jinja2 template before rendering.</span>
+
+<span class="sd">    Yields:</span>
+<span class="sd">        tuple: (config_dir, wiki_args) where config_dir is the path to the directory</span>
+<span class="sd">            containing the generated conf.py file, and wiki_args is a dict with</span>
+<span class="sd">            wiki configuration for post-processing.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">add_markdown_builder</span><span class="p">(</span><span class="n">args</span><span class="p">):</span>
+        <span class="c1"># Enable wiki mode</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"use_wiki"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="c1"># Call original adjust_arguments if provided</span>
+        <span class="k">if</span> <span class="n">adjust_arguments</span><span class="p">:</span>
+            <span class="n">args</span> <span class="o">=</span> <span class="n">adjust_arguments</span><span class="p">(</span><span class="n">args</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">args</span>
+
+    <span class="k">with</span> <span class="n">generate_docs_configuration</span><span class="p">(</span>
+        <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
+        <span class="n">title</span><span class="o">=</span><span class="n">title</span><span class="p">,</span>
+        <span class="n">module</span><span class="o">=</span><span class="n">module</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
+        <span class="n">author</span><span class="o">=</span><span class="n">author</span><span class="p">,</span>
+        <span class="n">copyright</span><span class="o">=</span><span class="n">copyright</span><span class="p">,</span>
+        <span class="n">version</span><span class="o">=</span><span class="n">version</span><span class="p">,</span>
+        <span class="n">theme</span><span class="o">=</span><span class="n">theme</span><span class="p">,</span>
+        <span class="n">docs_root</span><span class="o">=</span><span class="n">docs_root</span><span class="p">,</span>
+        <span class="n">root</span><span class="o">=</span><span class="n">root</span><span class="p">,</span>
+        <span class="n">cname</span><span class="o">=</span><span class="n">cname</span><span class="p">,</span>
+        <span class="n">pages</span><span class="o">=</span><span class="n">pages</span><span class="p">,</span>
+        <span class="n">use_autoapi</span><span class="o">=</span><span class="n">use_autoapi</span><span class="p">,</span>
+        <span class="n">autoapi_ignore</span><span class="o">=</span><span class="n">autoapi_ignore</span><span class="p">,</span>
+        <span class="n">custom_css</span><span class="o">=</span><span class="n">custom_css</span><span class="p">,</span>
+        <span class="n">custom_js</span><span class="o">=</span><span class="n">custom_js</span><span class="p">,</span>
+        <span class="n">config_base</span><span class="o">=</span><span class="n">config_base</span><span class="p">,</span>
+        <span class="n">previous_versions</span><span class="o">=</span><span class="n">previous_versions</span><span class="p">,</span>
+        <span class="n">adjust_arguments</span><span class="o">=</span><span class="n">add_markdown_builder</span><span class="p">,</span>
+        <span class="n">adjust_template</span><span class="o">=</span><span class="n">adjust_template</span><span class="p">,</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">config_dir</span><span class="p">:</span>
+        <span class="c1"># Read wiki args from config</span>
+        <span class="n">wiki_config_base</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_base</span><span class="si">}</span><span class="s2">.wiki"</span>
+        <span class="n">wiki_args</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s2">"wiki_output_dir"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"output-dir"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">"docs/wiki"</span><span class="p">,</span>
+            <span class="s2">"wiki_generate_sidebar"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"generate-sidebar"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">),</span>
+            <span class="s2">"wiki_generate_footer"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"generate-footer"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">),</span>
+            <span class="s2">"wiki_fix_links"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"fix-links"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">),</span>
+            <span class="s2">"wiki_footer_docs_url"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"footer-docs-url"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"wiki_footer_repo_url"</span><span class="p">:</span> <span class="n">get_config</span><span class="p">(</span><span class="n">section</span><span class="o">=</span><span class="s2">"footer-repo-url"</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="n">wiki_config_base</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+        <span class="p">}</span>
+        <span class="c1"># Apply defaults</span>
+        <span class="k">if</span> <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_generate_sidebar"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_generate_sidebar"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_generate_footer"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_generate_footer"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_fix_links"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">wiki_args</span><span class="p">[</span><span class="s2">"wiki_fix_links"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+
+        <span class="k">yield</span> <span class="n">config_dir</span><span class="p">,</span> <span class="n">wiki_args</span></div>
+
+</pre></div>
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+        <aside class="klink-sidebar">
+
+            
+            
+            <ul>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/configuration.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../docs/src/api.html">API Reference</a></li>
+</ul>
+
+
+            
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </aside>
+    
+      <div class="clearer"></div>
+    </div>
+        <div class="footer">
+            the yardang authors
+        </div>
+
+        
+  </body>
+</html>
