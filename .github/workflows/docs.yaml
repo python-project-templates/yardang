@@ -63,6 +63,6 @@ jobs:
       run: yardang wiki --output-dir docs/wiki
 
     - name: Upload Documentation to Wiki
-      uses: Andrew-Chen-Wang/github-wiki-action@v5
+      uses: Andrew-Chen-Wang/github-wiki-action@1bbb4280446f9630e8e21a18012cbacf3b0f992e  # v5.0.6
       with:
         path: docs/wiki
