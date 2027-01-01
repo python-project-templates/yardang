@@ -46,7 +46,7 @@ jobs:
           node-version: "22"
 
       - name: Setup Rust
-        uses: actions-ext/rust/setup@af6343171cd1a86c4183da96de7eb96e15599662
+        uses: actions-ext/rust/setup@fa33eede545587d3aaf9b68e82676abdea64dcde
 
       # sphinxcontrib-rust shells out to this binary. Installing the Python
       # package only builds it as a side effect, which a cached wheel skips.
